@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mini Social Media</title>
+    <style>
+        :root {
+            --bg-color: #f0f2f5;
+            --card-bg: #ffffff;
+            --primary: #1877f2;
+            --text: #050505;
+            --text-muted: #65676b;
+            --border: #e4e6eb;
+        }
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background-color: var(--bg-color); color: var(--text); margin: 0; padding: 20px; }
+        .container { max-width: 600px; margin: 0 auto; }
+        header { display: flex; justify-content: space-between; align-items: center; background: var(--card-bg); padding: 15px 20px; border-radius: 8px; box-shadow: 0 1px 2px rgba(0,0,0,0.1); margin-bottom: 20px; }
+        h1 { margin: 0; font-size: 1.5rem; color: var(--primary); }
+        .profile-btn { background: none; border: 1px solid var(--primary); color: var(--primary); padding: 6px 12px; border-radius: 20px; cursor: pointer; font-weight: bold; }
+        
+        /* Forms & Cards */
+        .card { background: var(--card-bg); padding: 15px; border-radius: 8px; box-shadow: 0 1px 2px rgba(0,0,0,0.1); margin-bottom: 20px; }
+        textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--border); border-radius: 6px; padding: 10px; resize: none; font-size: 1rem; }
+        button.submit-btn { background: var(--primary); color: white; border: none; padding: 8px 16px; border-radius: 6px; font-weight: bold; cursor: pointer; margin-top: 8px; float: right; }
+        .clearfix::after { content: ""; clear: both; display: table; }
+
+        /* Posts & Interaction UI */
+        .post-header { font-weight: bold; cursor: pointer; margin-bottom: 5px; }
+        .post-header:hover { text-decoration: underline; color: var(--primary); }
+        .post-content { margin-bottom: 15px; font-size: 1.05rem; }
+        .post-actions { border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); padding: 8px 0; margin-bottom: 10px; }
+        .action-btn { background: none; border: none; color: var(--text-muted); cursor: pointer; font-weight: 6px; font-size: 0.9rem; margin-right: 15px; }
+        .action-btn.liked { color: var(--primary); }
+        
+        /* Comments UI */
+        .comment-section { background: #f2f3f5; border-radius: 6px; padding: 10px; margin-top: 5px; }
+        .comment { font-size: 0.9rem; margin-bottom: 5px; }
+        .comment-user { font-weight: bold; }
+        .comment-input-group { display: flex; margin-top: 10px; }
+        .comment-input-group input { flex: 1; border: 1px solid var(--border); border-radius: 20px; padding: 6px 12px; outline: none; }
+        
+        /* Profile View Overlay */
+        .profile-view { border-left: 4px solid var(--primary); background: #f7f9fa; }
+        .hidden { display: none; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <header>
+        <h1 onclick="showFeed()" style="cursor:pointer;">SocialMini</h1>
+        <div>
+            <button class="profile-btn" onclick="viewProfile(1)">My Profile (Alice)</button>
+            <button class="profile-btn" onclick="viewProfile(2)">Bob's Profile</button>
+        </div>
+    </header>
+
+    <!-- Profile Detail Section (Hidden by default) -->
+    <div id="profile-container" class="card profile-view hidden"></div>
+
+    <!-- Create Post Form -->
+    <div id="composer-container" class="card clearfix">
+        <textarea id="post-text" rows="3" placeholder="What's on your mind, Alice?"></textarea>
+        <button class="submit-btn" onclick="createPost()">Post</button>
+    </div>
+
+    <!-- Activity Feed -->
+    <div id="feed-container"></div>
+</div>
+
+<script>
+    // Fetch and render feed posts
+    async function loadFeed() {
+        const res = await fetch('/api/posts');
+        const posts = await res.json();
+        const container = document.getElementById('feed-container');
+        container.innerHTML = '';
+
+        posts.forEach(post => {
+            const postEl = document.createElement('div');
+            postEl.className = 'card';
+            postEl.innerHTML = `
+                <div class="post-header" onclick="viewProfile(${post.userId})">@${post.username}</div>
+                <div class="post-content">${post.content}</div>
+                <div class="post-actions">
+                    <button class="action-btn ${post.likedByMe ? 'liked' : ''}" onclick="toggleLike(${post.id})">
+                        ${post.likedByMe ? '❤️' : '🤍'} Like (${post.likes.length})
+                    </button>
+                </div>
+                <div class="comments-container">
+                    ${post.comments.map(c => `
+                        <div class="comment"><span class="comment-user">@${c.username}:</span> ${c.text}</div>
+                    `).join('')}
+                    <div class="comment-input-group">
+                        <input type="text" placeholder="Write a comment..." id="comment-input-${post.id}">
+                        <button class="profile-btn" style="margin-left:5px;" onclick="addComment(${post.id})">Send</button>
+                    </div>
+                </div>
+            `;
+            container.appendChild(postEl);
+        });
+    }
+
+    // Submit a new post
+    async function createPost() {
+        const textarea = document.getElementById('post-text');
+        if (!textarea.value.trim()) return;
+
+        await fetch('/api/posts', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ content: textarea.value })
+        });
+        textarea.value = '';
+        loadFeed();
+    }
+
+    // Like or unlike a post
+    async function toggleLike(postId) {
+        await fetch(`/api/posts/${postId}/like`, { method: 'POST' });
+        loadFeed();
+    }
+
+    // Add a comment to a post
+    async function addComment(postId) {
+        const input = document.getElementById(`comment-input-${postId}`);
+        if (!input.value.trim()) return;
+
+        await fetch(`/api/posts/${postId}/comment`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text: input.value })
+        });
+        input.value = '';
+        loadFeed();
+    }
+
+    // View specific user profiles and follow state
+    async function viewProfile(userId) {
+        const res = await fetch(`/api/users/${userId}`);
+        const user = await res.json();
+        
+        const profileBox = document.getElementById('profile-container');
+        profileBox.classList.remove('hidden');
+        
+        profileBox.innerHTML = `
+            <h2>@${user.username}</h2>
+            <p><em>${user.bio}</em></p>
+            <p>Following: <strong>${user.followingCount}</strong> users</p>
+            ${userId !== 1 ? `
+                <button class="submit-btn" style="float:none;" onclick="toggleFollow(${userId})">
+                    ${user.isFollowing ? 'Unfollow' : 'Follow'}
+                </button>
+            ` : ''}
+            <button class="profile-btn" style="float:right;" onclick="showFeed()">Back to Feed</button>
+            <hr style="border:0; border-top:1px solid var(--border); margin: 15px 0;">
+            <h3>Posts by @${user.username}</h3>
+            ${user.posts.length === 0 ? '<p>No posts yet.</p>' : user.posts.map(p => `
+                <div style="background:white; padding:10px; margin-bottom:10px; border-radius:6px; border:1px solid var(--border)">
+                    ${p.content}
+                </div>
+            `).join('')}
+        `;
+    }
+
+    // Toggle following a user
+    async function toggleFollow(userId) {
+        await fetch(`/api/users/${userId}/follow`, { method: 'POST' });
+        viewProfile(userId); // Refresh context
+    }
+
+    function showFeed() {
+        document.getElementById('profile-container').classList.add('hidden');
+        loadFeed();
+    }
+
+    // Initialization
+    loadFeed();
+</script>
+</body>
+</html>
